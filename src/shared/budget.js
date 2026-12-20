@@ -92,3 +92,53 @@ export const ebIntl = (Kind, lang, opts) => {
   if (!ebIntlCache.has(key)) ebIntlCache.set(key, new Kind(lang, opts));
   return ebIntlCache.get(key);
 };
+
+// The contract period running now (yearly settlement of monthly installments): `contract_start` (« 2026-03-01 » or
+// « 2026-03 », its first month; the day is not read) and `contract_months` (12 by default, 1 to 24) repeated until
+// the period holding today. `{ start, end, n, i }`: its first midnight, the next period's, its length in months and
+// this month's place in it (1 to n). Null without a start, with a start not read, or before the contract starts.
+export const ebContract = (config, now, tz) => {
+  const m = /^(\d{4})-(\d{1,2})/.exec(String(config?.contract_start ?? "").trim());
+  if (!m) return null;
+  const first = Number(m[1]) * 12 + Number(m[2]) - 1;
+  const n = Math.min(24, Math.max(1, Math.round(Number(config.contract_months) || 12)));
+  const p = rcParts(now, tz);
+  const since = p.y * 12 + p.mo - first;
+  if (since < 0 || Number(m[2]) < 1 || Number(m[2]) > 12) return null;
+  const i = since % n;
+  return { start: ebMonth(now, tz, -i).start, end: ebMonth(now, tz, n - i).start, n, i: i + 1 };
+};
+
+// The contract period's figures. `byMonth`: the months' rows by y * 12 + month; `spent` and `projected`: this month's.
+// A month gone counts what it cost; this month its projection; a month to come what the same month cost a year
+// before, else the average of the months known in the period. The period's budget: `total` (contract_budget), else
+// the monthly budget times the period's months. `months`: each month of the period, `forecast` for those to come.
+export const ebContractYear = (period, { now, tz, byMonth, spent, projected, budget, total }) => {
+  if (!period) return null;
+  const key = (m) => m.y * 12 + m.mo;
+  const months = Array.from({ length: period.n }, (_, k) => {
+    const m = ebMonth(now, tz, k - period.i + 1);
+    if (k < period.i - 1) return { t: m.start, v: byMonth.get(key(m))?.amount ?? null };
+    if (k === period.i - 1) return { t: m.start, v: spent, now: true };
+    return { t: m.start, v: byMonth.get(key(ebMonth(now, tz, k - period.i + 1 - 12)))?.amount ?? null, forecast: true };
+  });
+  const known = months.filter((m) => !m.forecast && !m.now && m.v != null).map((m) => m.v);
+  const avg = (known.length ? known.reduce((a, b) => a + b, 0) : projected) / (known.length || 1);
+  let sofar = 0;
+  let proj = 0;
+  for (const m of months) {
+    if (m.now) {
+      sofar += spent;
+      proj += projected;
+    } else if (m.forecast) {
+      m.v ??= avg;
+      proj += m.v;
+    } else {
+      sofar += m.v ?? 0;
+      proj += m.v ?? avg;
+    }
+  }
+  const sum = total != null && total > 0 ? total : budget != null ? budget * period.n : null;
+  const state = sum == null ? "no_budget" : sofar > sum ? "exceeded" : proj > sum * 1.005 ? "over_pace" : "on_track";
+  return { ...period, months, spent: sofar, projected: proj, budget: sum, state, pct: sum ? Math.round((proj / sum - 1) * 100) : null };
+};

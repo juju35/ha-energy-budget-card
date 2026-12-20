@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 - 2026-12-20
+
+### Features
+- Contract period (`contract_start`, `contract_months`, `contract_budget`, `show_contract`): for monthly installments settled once a year, the period running now — spent since its first month and projected to its end against its budget, the months to come forecast from the same months a year before; the twelve months unfold on the contract's months (#5).
+
+### Fixes
+- The title no longer shrinks to a few letters beside the status pill in Safari (WebKit): its whole width is measured before the pill is placed, and measured again once the web fonts have loaded (#5).
+- A tile alone takes the whole row, its name no longer cut.
+
 ## 1.0.0 - 2026-12-20
 
 ### Features
