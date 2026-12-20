@@ -1,0 +1,94 @@
+// ── Budget ───────────────────────────────────────────────────────────────────
+// The month's budget, its sources and statistics: shared by the full and the mini card, and read by the tests.
+export const EB_DAY = 24 * 3.6e6;
+// The months of the year by month section: this one and the eleven before.
+export const EB_MONTHS = 12;
+
+// A state's number (null when unavailable, unknown or not a number).
+export const ebNum = (st) => {
+  if (!st || ["unavailable", "unknown", ""].includes(st.state)) return null;
+  const v = Number(st.state);
+  return Number.isFinite(v) ? v : null;
+};
+
+// The month of `t` in `tz`, `add` months later: its first midnight, the next month's, its length in days, its year and
+// month (0–11).
+export const ebMonth = (t, tz, add = 0) => {
+  const p = rcParts(t, tz);
+  const start = rcWall(p.y, p.mo + add, 1, 0, 0, tz);
+  const end = rcWall(p.y, p.mo + add + 1, 1, 0, 0, tz);
+  const q = rcParts(start, tz);
+  return { start, end, days: Math.round((end - start) / EB_DAY), y: q.y, mo: q.mo };
+};
+
+// A number from the config: itself, or the state of the entity it names (an input_number, a number, a sensor).
+export const ebValue = (hass, v) => {
+  if (v == null || v === "") return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  const s = String(v).trim();
+  if (/^[a-z_]+\.[\w-]+$/.test(s)) return ebNum(hass.states[s]);
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+};
+
+// The budget: `budget_entity` (an input_number or a number, then « Change the budget » opens it), else `budget`.
+export const ebBudget = (hass, config) => {
+  const v = ebValue(hass, config.budget_entity || config.budget);
+  return v != null && v > 0 ? v : null;
+};
+
+// What the card reads: the energy statistics (kWh), the cost statistics (money) and the price of a kWh. From the config
+// (`energy`, `cost`, `price_entity` or `price`), else from the Energy dashboard's grid consumption (`energy/get_prefs`), else the first
+// energy meter of the home.
+export const ebSources = (hass, config, prefs) => {
+  const list = (v) => (Array.isArray(v) ? v : v ? [v] : []).filter((x) => typeof x === "string" && x);
+  let energy = list(config.energy);
+  let cost = list(config.cost);
+  let price = config.price_entity || config.price || null;
+  if (!energy.length && !cost.length) {
+    const flows = (prefs?.energy_sources || []).filter((s) => s.type === "grid").flatMap((s) => s.flow_from || []);
+    energy = flows.map((f) => f.stat_energy_from).filter(Boolean);
+    const costs = flows.map((f) => f.stat_cost).filter(Boolean);
+    // The costs only when every meter has one, else the price for all.
+    if (costs.length && costs.length === energy.length) cost = costs;
+    price ??= flows.map((f) => f.entity_energy_price || f.number_energy_price).find((x) => x != null) ?? null;
+    if (!energy.length && !prefs) {
+      const meter = Object.values(hass.states || {}).find((s) => s.entity_id.startsWith("sensor.") && s.attributes?.device_class === "energy" && s.attributes?.state_class === "total_increasing");
+      if (meter) energy = [meter.entity_id];
+    }
+  }
+  const money = cost.length > 0 || ebValue(hass, price) != null;
+  return { energy, cost, price, money };
+};
+
+// The statistics' rows summed by period start: `{ [start]: change }`, for the given ids.
+export const ebSum = (res, ids) => {
+  const out = new Map();
+  for (const id of ids)
+    for (const r of res?.[id] || []) {
+      const t = typeof r.start === "number" ? r.start : new Date(r.start).getTime();
+      const v = Number(r.change);
+      if (Number.isFinite(v)) out.set(t, (out.get(t) || 0) + v);
+    }
+  return out;
+};
+
+// Each period's energy (kWh) and amount (in the budget's unit: money, or kWh without a price or a cost), by start.
+export const ebRows = (res, src, price) => {
+  const kwh = ebSum(res, src.energy);
+  const cost = src.cost.length ? ebSum(res, src.cost) : null;
+  const starts = [...new Set([...kwh.keys(), ...(cost?.keys() || [])])].sort((a, b) => a - b);
+  return starts.map((t) => {
+    const e = kwh.has(t) ? kwh.get(t) : null;
+    const amount = cost ? (cost.get(t) ?? null) : src.money ? (e == null || price == null ? null : e * price) : e;
+    return { t, kwh: e, amount };
+  });
+};
+
+// The Intl formats, made once per language and options (a render formats many numbers).
+export const ebIntlCache = new Map();
+export const ebIntl = (Kind, lang, opts) => {
+  const key = `${Kind.name}|${lang}|${JSON.stringify(opts)}`;
+  if (!ebIntlCache.has(key)) ebIntlCache.set(key, new Kind(lang, opts));
+  return ebIntlCache.get(key);
+};
