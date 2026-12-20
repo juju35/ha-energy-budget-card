@@ -143,6 +143,10 @@ input_number:
 | `cost` | string | the Energy dashboard's | Both: a cost sensor (money spent), read through its statistics |
 | `price` | number | the Energy dashboard's | Both: the price of a kWh, when there is no cost sensor |
 | `price_entity` | string | | Both: a sensor or an input_number with the price of a kWh; it wins over `price` |
+| `contract_start` | string | | Both: the first month of a contract period (`2026-03-01` or `2026-03`, the day is not read) — for monthly installments settled once a year: the card follows the period running now, repeated every `contract_months` |
+| `contract_months` | number | `12` | Both: the contract period's length, in months (1 to 24) |
+| `contract_budget` | number or string | the monthly budget × `contract_months` | Both: the whole period's budget (the installments' total), or an entity holding it |
+| `show_contract` | boolean | `true` | Both: the contract period, when `contract_start` is set (the twelve months then show the contract's months) |
 | `title` | string | `Energy budget` | Card title |
 | `show_title` | boolean | `true` | Both: show the title |
 | `show_subtitle` | boolean | `true` | Both: the day of the month under the title |
@@ -166,6 +170,20 @@ input_number:
 |---|---|
 | <img src="https://raw.githubusercontent.com/juju35/ha-energy-budget-card/main/screenshots/energy-budget-months.png" alt="The last twelve months" width="400"> | <img src="https://raw.githubusercontent.com/juju35/ha-energy-budget-card/main/screenshots/energy-budget-narrow.png" alt="Narrow" width="300"> |
 | <img src="https://raw.githubusercontent.com/juju35/ha-energy-budget-card/main/screenshots/energy-budget-months-dark.png" alt="The last twelve months, dark" width="400"> | <img src="https://raw.githubusercontent.com/juju35/ha-energy-budget-card/main/screenshots/energy-budget-narrow-dark.png" alt="Narrow, dark" width="300"> |
+
+**Contract period** (`contract_start`): the installments' period running now — spent since its first month, projected to its end (each month gone as it cost, this month as projected, the months to come as they cost a year before), against its budget; the twelve months unfold on the contract's months, those to come hatched.
+
+```yaml
+type: custom:energy-budget-card
+budget: 80           # the monthly installment
+contract_start: 2026-03-01
+contract_months: 12  # contract_budget: 960 by default (80 × 12)
+```
+
+| Contract period | Contract months |
+|---|---|
+| <img src="https://raw.githubusercontent.com/juju35/ha-energy-budget-card/main/screenshots/energy-budget-contract.png" alt="Contract period" width="400"> | <img src="https://raw.githubusercontent.com/juju35/ha-energy-budget-card/main/screenshots/energy-budget-contract-months.png" alt="Contract months" width="400"> |
+| <img src="https://raw.githubusercontent.com/juju35/ha-energy-budget-card/main/screenshots/energy-budget-contract-dark.png" alt="Contract period, dark" width="400"> | <img src="https://raw.githubusercontent.com/juju35/ha-energy-budget-card/main/screenshots/energy-budget-contract-months-dark.png" alt="Contract months, dark" width="400"> |
 
 ### Animations
 

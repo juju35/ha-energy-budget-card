@@ -80,12 +80,21 @@ const ebScene = ({ night, day, days, reading, left, state, animate, uid }) => {
 // stays in title and aria-label). A card of 200 px or less shows the dot alone anyway (CSS), beside the title.
 // A text's whole width (px, fractional), cut or not: its text measured by a range, which neither the ellipsis nor the
 // box clips — scrollWidth and clientWidth are whole pixels, so a text cut by less than one went unseen.
+// The text's natural width first: the element let out of its flex box for one measure (WebKit reports a cut title's
+// range and scrollWidth at its cut width, so the title seemed to fit beside the pill).
+const ebNatural = (el) => {
+  const css = el.style.cssText;
+  el.style.cssText = `${css};flex:none;width:max-content;max-width:none;min-width:0;overflow:visible`;
+  const w = el.getBoundingClientRect().width;
+  el.style.cssText = css;
+  return w;
+};
 const ebTextWidth = (el) => {
-  let w = 0;
+  let w = ebNatural(el);
   try {
     const range = el.ownerDocument.createRange();
     range.selectNodeContents(el);
-    w = range.getBoundingClientRect().width;
+    w = Math.max(w, range.getBoundingClientRect().width);
   } catch {
     // No range (an old engine): the box's measures below.
   }
@@ -125,6 +134,7 @@ class EnergyBudgetCard extends RcCard {
     show_subtitle: true,
     show_chart: true,
     show_months: true,
+    show_contract: true,
     animations: true,
   };
 
@@ -150,6 +160,10 @@ class EnergyBudgetCard extends RcCard {
     this._timer ??= setInterval(() => this._fetch(), EB_REFRESH);
     this._folder ??= watchOutside(this, this._onFold);
     this._folder.on();
+    // The web fonts loaded after the first measure: the title and the pill are measured again with them.
+    this._onFonts ??= () => this._fitPill();
+    document.fonts?.addEventListener?.("loadingdone", this._onFonts);
+    document.fonts?.ready?.then?.(this._onFonts);
     // A new width: the status pill is fitted again (in the next frame, and only for a new width).
     if (typeof ResizeObserver !== "function") return;
     this._resize ??= new ResizeObserver((entries) => {
@@ -167,6 +181,7 @@ class EnergyBudgetCard extends RcCard {
     clearInterval(this._timer);
     this._timer = undefined;
     this._folder?.off();
+    document.fonts?.removeEventListener?.("loadingdone", this._onFonts);
     // Shown again later: the section comes back folded.
     this._monthsOpen = false;
     this._resize?.disconnect();
@@ -216,7 +231,8 @@ class EnergyBudgetCard extends RcCard {
         h.callWS({ type: "recorder/statistics_during_period", start_time: new Date(start).toISOString(), end_time: new Date(now).toISOString(), statistic_ids: ids, period, types: ["change"], units: { energy: "kWh" } }),
       ).catch(() => null);
     try {
-      const [days, months] = await Promise.all([ask(month.start, "day"), ask(ebMonth(now, tz, -12).start, "month")]);
+      const back = Math.max(12, (ebContract(this._config, now, tz)?.n ?? 0) - 1);
+      const [days, months] = await Promise.all([ask(month.start, "day"), ask(ebMonth(now, tz, -back).start, "month")]);
       this._ws = { key: ids.join(","), days, months, failed: !days && !months, day: rcDayStart(now, tz) };
     } finally {
       this._busy = false;
@@ -250,6 +266,16 @@ class EnergyBudgetCard extends RcCard {
       return ebIntl(Intl.DateTimeFormat, this._lang(), { month, timeZone: rcZone(this._hass) }).format(new Date(t));
     } catch {
       return String(rcParts(t, rcZone(this._hass)).mo + 1);
+    }
+  }
+
+  // « Mar 2026 ».
+  _monthYear(t) {
+    try {
+      return ebIntl(Intl.DateTimeFormat, this._lang(), { month: "short", year: "numeric", timeZone: rcZone(this._hass) }).format(new Date(t));
+    } catch {
+      const p = rcParts(t, rcZone(this._hass));
+      return `${p.mo + 1}/${p.y}`;
     }
   }
 
@@ -312,8 +338,10 @@ class EnergyBudgetCard extends RcCard {
     const lastYear = byMonth.get(key(ebMonth(now, tz, -12)))?.amount ?? null;
     let state = "no_budget";
     if (budget != null) state = spent > budget ? "exceeded" : projected > budget * 1.005 ? "over_pace" : "on_track";
+    const contract = ebContractYear(ebContract(c, now, tz), { now, tz, byMonth, spent, projected, budget, total: ebValue(h, c.contract_budget) });
     return {
       ...base,
+      contract,
       state,
       spent,
       kwh: src.energy.length ? kwh : null,
@@ -446,6 +474,31 @@ class EnergyBudgetCard extends RcCard {
     return `<div class="sec"><div class="sh"><span class="st">${rcEsc(this._t("so_far", { m: this._monthName(m.month.start) }))}</span>${right}</div><div class="box">${svg}${axis}</div></div>`;
   }
 
+  // The contract period (`contract_start`): its months so far and its projection against the period's budget, on a
+  // bar (spent, projected light, the budget's mark), and the two figures.
+  _contract(m) {
+    const k = m.contract;
+    if (!k || this._config.show_contract === false) return "";
+    const tone = EB_TONE[k.state] || "green";
+    const b = k.budget;
+    const hi = Math.max(b || 0, k.projected, k.spent, 1) * 1.04;
+    const w = (v) => (Math.min(1, Math.max(0, v) / hi) * 100).toFixed(1);
+    const bar = `<div class="cb t-${tone}" aria-hidden="true"><span class="cbp" style="width:${w(k.projected)}%"></span><span class="cbs" style="width:${w(k.spent)}%"></span>${b ? `<span class="cbb" style="left:${w(b)}%"></span>` : ""}</div>`;
+    const range = this._t("contract_range", { a: this._monthYear(k.start), b: this._monthYear(k.months.at(-1).t), i: this._fmt(k.i), n: this._fmt(k.n) });
+    const diff = b != null ? k.projected - b : null;
+    const stats = [
+      this._stat(this._t("spent_since", { d: this._dayMonth(k.start) }), this._amount(k.spent, m.money), b != null ? this._t("of_budget", { b: this._amount(b, m.money) }) : ""),
+      this._stat(
+        this._t("projected_contract"),
+        this._amount(k.projected, m.money),
+        diff == null ? "" : diff > 0 ? this._t("over_by", { v: this._amount(diff, m.money) }) : this._t("under_by", { v: this._amount(-diff, m.money) }),
+        b == null ? "" : diff > 0 ? (k.state === "exceeded" ? "red" : "amber") : "green",
+      ),
+    ].join("");
+    const right = b && k.pct != null ? `<span class="rt t-${k.pct > 0 ? tone : "green"}">${rcEsc(`${k.pct > 0 ? "+" : k.pct < 0 ? "−" : ""}${this._fmt(Math.abs(k.pct))} %`)}</span>` : "";
+    return `<div class="sec"><div class="sh"><span class="st">${rcEsc(this._t("contract"))}</span>${right}</div><div class="box"><div class="cr">${rcEsc(range)}</div>${bar}<div class="cst">${stats}</div></div></div>`;
+  }
+
   // One tile: a tinted pastille, the name in bold, the state line in its colour and the badge-dot top right.
   _tile(icon, name, state, tone, id) {
     return `<button class="ct t-${tone}"${id ? ` data-id="${rcEsc(id)}"` : ""}><span class="ci"><ha-icon icon="${icon}"></ha-icon></span><span class="cx"><span class="cn">${rcEsc(name)}</span><span class="cs">${rcEsc(state)}</span></span><span class="cd"></span></button>`;
@@ -465,16 +518,20 @@ class EnergyBudgetCard extends RcCard {
 
   // The last twelve months, folded under its title until opened: a bar a month (this one so far), the budget's line.
   _months(m) {
-    if (this._config.show_months === false || !m.months.some((x) => !x.now && x.v != null)) return "";
+    const k = this._config.show_contract !== false ? m.contract : null;
+    const list = k ? k.months : m.months;
+    if (this._config.show_months === false || !list.some((x) => !x.now && !x.forecast && x.v != null)) return "";
     const open = !!this._monthsOpen;
-    const right = m.budget ? (m.over ? this._tn("over", m.over, { n: this._fmt(m.over) }) : this._t("all_within")) : "";
+    const over = k ? list.filter((x) => !x.now && !x.forecast && x.v != null && m.budget && x.v > m.budget).length : m.over;
+    const right = m.budget ? (over ? this._tn("over", over, { n: this._fmt(over) }) : this._t("all_within")) : "";
     let body = "";
     if (open) {
-      const hi = Math.max(m.budget || 0, ...m.months.map((x) => x.v || 0), 1) * 1.08;
-      const bars = m.months
+      const hi = Math.max(m.budget || 0, ...list.map((x) => x.v || 0), 1) * 1.08;
+      const bars = list
         .map((x) => {
-          const cls = x.v == null ? " na" : m.budget && x.v > m.budget ? " over" : "";
-          const tip = `${this._monthName(x.t)} · ${x.v == null ? "—" : this._amount(x.v, m.money)}`;
+          const cls = x.v == null ? " na" : x.forecast ? " fc" : m.budget && x.v > m.budget ? " over" : "";
+          const value = x.v == null ? "—" : x.forecast ? this._t("forecast", { v: this._amount(x.v, m.money) }) : this._amount(x.v, m.money);
+          const tip = `${this._monthName(x.t)} · ${value}`;
           return `<span class="mb${cls}${x.now ? " now" : ""}" title="${rcEsc(tip)}"><span class="mv"><span style="height:${x.v == null ? 0 : Math.max(4, Math.round((x.v / hi) * 100))}%"></span></span><span class="ml">${rcEsc(this._monthName(x.t, "narrow"))}</span></span>`;
         })
         .join("");
@@ -482,7 +539,7 @@ class EnergyBudgetCard extends RcCard {
       body = `<div class="mbs">${line}${bars}</div>`;
     }
     return `<div class="fold${open ? " open" : ""}">
-      <button class="fh" aria-expanded="${open}"><ha-icon icon="${open ? "mdi:chevron-down" : "mdi:chevron-right"}"></ha-icon><span class="st">${rcEsc(this._t("months"))}</span><span class="tot${m.over ? " t-amber" : ""}">${rcEsc(right)}</span></button>
+      <button class="fh" aria-expanded="${open}"><ha-icon icon="${open ? "mdi:chevron-down" : "mdi:chevron-right"}"></ha-icon><span class="st">${rcEsc(this._t(k ? "contract_months" : "months"))}</span><span class="tot${over ? " t-amber" : ""}">${rcEsc(right)}</span></button>
       ${body}
     </div>`;
   }
@@ -496,7 +553,7 @@ class EnergyBudgetCard extends RcCard {
   _draw(m) {
     const c = this._config;
     const status = this._status(m);
-    const parts = [m.state, m.spent, m.projected, m.kwh, m.budget, m.reading, m.day, m.months, m.vsLast, this._monthsOpen, this._night(), this._dark()];
+    const parts = [m.state, m.spent, m.projected, m.kwh, m.budget, m.reading, m.day, m.months, m.vsLast, m.contract, this._monthsOpen, this._night(), this._dark()];
     if (!this._changed(parts)) return;
     const sub = this._sub(m);
     const subHtml = c.show_subtitle !== false && sub ? `<div class="subt">${sub}</div>` : "";
@@ -514,7 +571,7 @@ class EnergyBudgetCard extends RcCard {
       this._fitPill();
       return;
     }
-    const body = m.budget == null ? `<div class="hint">${rcEsc(this._t("no_budget_hint"))}</div>${this._tileGrid(m)}` : this._gauge(m) + this._chart(m) + this._tileGrid(m);
+    const body = m.budget == null ? `<div class="hint">${rcEsc(this._t("no_budget_hint"))}</div>${this._contract(m)}${this._tileGrid(m)}` : this._gauge(m) + this._chart(m) + this._contract(m) + this._tileGrid(m);
     this._paint(m.state, head + body + this._months(m) + this._actions(), "", dk);
     this._fitPill();
   }
@@ -570,8 +627,18 @@ class EnergyBudgetCard extends RcCard {
     .ch .pj { stroke: var(--t); stroke-width: 2; stroke-dasharray: 5 4; }
     .ch .dot { fill: #2f9e44; stroke: var(--card-background-color, #fff); stroke-width: 1.5; }
     .ax { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; color: var(--secondary-text-color); }
+    /* The contract period: its range, a bar (spent, projected light, the budget's mark) and two figures. */
+    .cr { font-size: 12px; color: var(--secondary-text-color); margin: 0 2px 8px; }
+    .cb { position: relative; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--primary-text-color) 10%, transparent); }
+    .cb .cbp, .cb .cbs { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: var(--t); }
+    .cb .cbp { opacity: .35; }
+    .cb.t-amber .cbs { background: #2f9e44; }
+    .cb .cbb { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--primary-text-color); opacity: .55; }
+    .cst { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+    .cst .sb { background: var(--card-background-color, rgba(255,255,255,.6)); }
     /* Tiles: calm, 10 px, a tinted pastille, the name in bold, the state line in its colour, a status dot. */
     .cg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+    .cg > .ct:only-child { grid-column: 1 / -1; }
     .ct { all: unset; position: relative; cursor: pointer; min-width: 0; box-sizing: border-box; display: flex; align-items: center; gap: 10px;
           padding: 10px; border-radius: 10px; background: var(--secondary-background-color, rgba(127,127,127,.08)); }
     .ct:not([data-id]) { cursor: default; }
@@ -595,6 +662,7 @@ class EnergyBudgetCard extends RcCard {
     .mv { width: 100%; height: 44px; display: flex; align-items: flex-end; }
     .mv span { width: 100%; border-radius: 3px 3px 1px 1px; background: #2f9e44; opacity: .75; }
     .mb.over .mv span { background: #e67700; }
+    .mb.fc .mv span { opacity: .3; background: repeating-linear-gradient(135deg, #2f9e44 0 3px, transparent 3px 6px); box-shadow: inset 0 0 0 1px #2f9e44; }
     .mb.now .mv span { opacity: 1; background: var(--c); }
     .ml { height: 12px; font-size: 10px; line-height: 12px; color: var(--secondary-text-color); }
     .mb.now .ml { color: var(--primary-text-color); font-weight: 700; }
@@ -605,7 +673,7 @@ class EnergyBudgetCard extends RcCard {
            border: 1px solid color-mix(in srgb, var(--primary-text-color) 18%, transparent); }
     .btn:hover { background: color-mix(in srgb, var(--c) 8%, transparent); }
     .btn ha-icon { --mdc-icon-size: 16px; color: var(--c); }
-    @container (max-width: 300px) { .cg { grid-template-columns: minmax(0, 1fr); } .gr { flex-direction: column; align-items: stretch; } .gw { align-self: center; } }
+    @container (max-width: 300px) { .cg, .cst { grid-template-columns: minmax(0, 1fr); } .gr { flex-direction: column; align-items: stretch; } .gw { align-self: center; } }
     /* Illustrated header (banner): 90 px, edge to edge, the title on the wall at the left, the room at the right, a
        10 px parquet strip at the bottom. The badge's icon is in the state's colour, grey when idle. */
     .banner { position: relative; display: flex; height: 90px; margin: -12px -12px 0; overflow: hidden; background: linear-gradient(#efe8de, #e4dace);
@@ -676,6 +744,9 @@ const ebSchema = (booleans) => (lang) => [
   { name: "cost", selector: { entity: { domain: "sensor", device_class: "monetary" } } },
   { name: "price", selector: { number: { min: 0, step: 0.0001, mode: "box" } } },
   { name: "price_entity", selector: { entity: { domain: ["sensor", "input_number", "number"] } } },
+  { name: "contract_start", selector: { date: {} } },
+  { name: "contract_months", selector: { number: { min: 1, max: 24, step: 1, mode: "box" } } },
+  { name: "contract_budget", selector: { number: { min: 0, step: 1, mode: "box" } } },
   { name: "title", selector: { text: {} } },
   { name: "navigation_path", selector: { navigation: {} } },
   ...rcBooleans(...booleans),
@@ -686,12 +757,12 @@ const ebSchema = (booleans) => (lang) => [
   ...rcAdvanced(EB_I18N, lang, "language"),
 ];
 
-const EB_HELPERS = ["budget", "budget_entity", "energy", "cost", "price", "price_entity", "zoom", "language"];
+const EB_HELPERS = ["budget", "budget_entity", "energy", "cost", "price", "price_entity", "contract_start", "contract_months", "contract_budget", "zoom", "language"];
 
 const EnergyBudgetCardEditor = rcEditor({
   card: EnergyBudgetCard,
   helpers: EB_HELPERS,
-  schema: ebSchema(["show_title", "show_subtitle", "illustration", "show_chart", "show_months", "animations"]),
+  schema: ebSchema(["show_title", "show_subtitle", "illustration", "show_chart", "show_months", "show_contract", "animations"]),
 });
 
 rcRegister(EnergyBudgetCard, EnergyBudgetCardEditor, "Energy Budget Card", "A monthly energy budget, illustrated: what is spent so far, the projection for the month, what is left per day and the last twelve months");
@@ -724,7 +795,7 @@ class EnergyBudgetMiniCard extends rcMini(EnergyBudgetCard, "energy-budget-mini-
 const EnergyBudgetMiniCardEditor = rcEditor({
   card: EnergyBudgetMiniCard,
   helpers: EB_HELPERS,
-  schema: ebSchema(["show_title", "show_subtitle", "illustration", "show_chart", "show_months", "animations", "zoom"]),
+  schema: ebSchema(["show_title", "show_subtitle", "illustration", "show_chart", "show_months", "show_contract", "animations", "zoom"]),
 });
 
 rcRegister(EnergyBudgetMiniCard, EnergyBudgetMiniCardEditor, "Energy Budget Mini Card", "The energy budget on one banner: the day of the month and the status, with a zoom to the full card");

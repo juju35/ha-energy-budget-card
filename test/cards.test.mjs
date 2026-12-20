@@ -206,3 +206,43 @@ test("a state's number, a value from the config", () => {
   assert.equal(eb.ebValue(h, "0.21"), 0.21);
   assert.equal(eb.ebValue(h, null), null);
 });
+
+test("the contract period: the one running now, repeated from its start", () => {
+  const p = json(eb.ebContract({ contract_start: "2025-03-01" }, NOW));
+  assert.deepEqual(p, { start: new Date(2026, 2, 1).getTime(), end: new Date(2027, 2, 1).getTime(), n: 12, i: 10 });
+  assert.equal(eb.ebContract({ contract_start: "2026-12", contract_months: 6 }, NOW).i, 1);
+  assert.equal(eb.ebContract({ contract_start: "2026-10-15", contract_months: 2 }, NOW).i, 1, "a new period every two months");
+  assert.equal(eb.ebContract({ contract_start: "2027-01-01" }, NOW), null, "not started yet");
+  assert.equal(eb.ebContract({ contract_start: "soon" }, NOW), null);
+  assert.equal(eb.ebContract({}, NOW), null);
+});
+
+test("the contract period's figures: months gone, this month projected, months to come as a year before", () => {
+  const byMonth = new Map([
+    [2026 * 12 + 2, { amount: 50 }],
+    [2026 * 12 + 0, { amount: 90 }],
+  ]);
+  const period = eb.ebContract({ contract_start: "2026-03", contract_months: 12 }, NOW);
+  const k = eb.ebContractYear(period, { now: NOW, byMonth, spent: 40, projected: 60, budget: 70, total: null });
+  assert.equal(k.months.length, 12);
+  assert.equal(k.spent, 50 + 40, "only March known before December");
+  // March 50, April to November unknown (the average 50), December 60, January 90 (a year before), February 50.
+  assert.equal(k.projected, 50 + 8 * 50 + 60 + 90 + 50);
+  assert.equal(k.budget, 840);
+  assert.equal(k.state, "on_track");
+  assert.ok(k.months.at(-1).forecast && k.months[9].now);
+  assert.equal(eb.ebContractYear(period, { now: NOW, byMonth, spent: 40, projected: 60, budget: 70, total: 600 }).state, "over_pace");
+});
+
+test("the card shows the contract period and unfolds the contract's months", async () => {
+  const { html, nodes } = await make("energy-budget-card", { budget: 120, contract_start: "2026-03-01" }, makeHass({ now: NOW, daily: DAILY }));
+  assert.match(html(), /Contract period/);
+  assert.match(html(), /Mar 2026 – Feb 2027 · month 10 of 12/);
+  assert.match(html(), /Spent since Mar 1/);
+  assert.match(html(), /Contract months/);
+  nodes[".fh"].listeners.click({ stopPropagation() {} });
+  assert.match(html(), /class="mb fc"/, "the months to come, forecast");
+  const off = await make("energy-budget-card", { budget: 120, contract_start: "2026-03-01", show_contract: false }, makeHass({ now: NOW, daily: DAILY }));
+  assert.doesNotMatch(off.html(), /Contract period/);
+  assert.match(off.html(), /Last 12 months/);
+});

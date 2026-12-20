@@ -1,8 +1,8 @@
 // Renders the energy budget cards with a mock home and saves the README screenshots.
 // Usage: npm install && npm run build && node scripts/screenshots/energy-budget.mjs
 // Renders energy-budget-over, energy-budget-ok, energy-budget-exceeded, energy-budget-months, energy-budget-narrow,
-// energy-budget-mini-over, energy-budget-mini-ok and energy-budget-mini-zoom, each with its -dark twin (the coin GIFs:
-// animations.mjs).
+// energy-budget-contract, energy-budget-contract-months, energy-budget-mini-over, energy-budget-mini-ok and
+// energy-budget-mini-zoom, each with its -dark twin (the coin GIFs: animations.mjs).
 import { pair, shoot } from "./harness.mjs";
 import { pageScript, setup } from "./mock.mjs";
 
@@ -15,6 +15,8 @@ await shoot({
     ...["over", "ok", "exceeded"].flatMap((scene) => still(scene, { scene })),
     ...still("months", { scene: "over", open: ".fh" }),
     ...still("narrow", { scene: "over", width: 300 }),
+    ...still("contract", { scene: "over", config: { contract_start: "2026-03-01", contract_budget: 880 } }),
+    ...still("contract-months", { scene: "over", config: { contract_start: "2026-03-01", contract_budget: 880 }, open: ".fh" }),
   ],
   setup,
   ws: pageScript(),
