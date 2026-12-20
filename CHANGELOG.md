@@ -1,0 +1,13 @@
+# Changelog
+
+## 1.0.0 - 2026-12-20
+
+### Features
+- **Energy Budget Card** (`custom:energy-budget-card`): a monthly energy budget, illustrated. A gauge of the money spent so far against the budget with the month's projection, the **projection for the month** and how far over or under it lands, and **what is left per day** to stay within the budget.
+- **The month's curve**: the spending day by day, its projection to the end of the month and the budget's pace; the energy used so far and the comparison with the same month last year.
+- **The last twelve months**, folded: a bar a month, the budget's line and the months over it.
+- **Change the budget**: the budget can live in an input_number (`budget_entity`), opened from the card.
+- **No set-up**: the grid consumption and the price of the Energy dashboard are read by themselves; a meter, a cost sensor and a price can be set by hand; a budget in kWh without a price.
+- **Illustrated header**: the month's calendar, the meter cupboard with the meter's reading, a piggy bank with the coins left and a coin dropping in while the month is on track; night with a dark theme.
+- **Energy Budget Mini Card** (`custom:energy-budget-mini-card`): the banner alone, with a zoom to the full card.
+- Visual editor for both cards, light and dark themes, 22 languages.
