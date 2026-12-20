@@ -296,7 +296,10 @@ class EnergyBudgetCard extends RcCard {
       kwh += r.kwh || 0;
       curve.push({ x: Math.min(month.days, rcParts(r.t, tz).d), v: spent });
     }
-    const elapsed = Math.min(1, Math.max(1 / month.days, (now - month.start) / (month.end - month.start)));
+    // The recorder's statistics end at the last hour compiled (a few minutes after each hour): the month's part is
+    // counted up to there, so the projection does not run low.
+    const counted = Math.floor((now - 12 * 6e4) / 36e5) * 36e5;
+    const elapsed = Math.min(1, Math.max(1 / month.days, (counted - month.start) / (month.end - month.start)));
     const projected = spent / elapsed;
     const left = month.days - day + 1;
     // The months: this one and the eleven before, and this month a year ago.
