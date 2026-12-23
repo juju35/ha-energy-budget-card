@@ -110,7 +110,9 @@ const ebPlacePill = (head, row, ground) => {
   const name = row.querySelector(".title");
   const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
   const title = name ? ebTextWidth(name) + gap : 0;
-  if (title + pill.getBoundingClientRect().width <= row.getBoundingClientRect().width + 0.05) return;
+  // Room for both by the measures, and really side by side (a rounding may have wrapped the pill under the title).
+  const beside = !name || pill.getBoundingClientRect().top < name.getBoundingClientRect().bottom - 1;
+  if (beside && title + pill.getBoundingClientRect().width <= row.getBoundingClientRect().width + 0.05) return;
   head.setAttribute("data-wrap", "");
   const box = row.parentElement.getBoundingClientRect();
   const frame = head.getBoundingClientRect();
@@ -135,8 +137,15 @@ class EnergyBudgetCard extends RcCard {
     show_chart: true,
     show_months: true,
     show_contract: true,
+    contract_profile: "flat",
     animations: true,
   };
+
+  setConfig(config) {
+    super.setConfig(config);
+    const p = config.contract_profile;
+    if (p != null && p !== "flat" && !ebProfile(p)) console.warn("energy-budget-card: contract_profile must be flat, heating or a list of twelve numbers (January to December); flat is used");
+  }
 
   // The Energy dashboard's meters, a budget to start with.
   static getStubConfig() {
@@ -338,7 +347,7 @@ class EnergyBudgetCard extends RcCard {
     const lastYear = byMonth.get(key(ebMonth(now, tz, -12)))?.amount ?? null;
     let state = "no_budget";
     if (budget != null) state = spent > budget ? "exceeded" : projected > budget * 1.005 ? "over_pace" : "on_track";
-    const contract = ebContractYear(ebContract(c, now, tz), { now, tz, byMonth, spent, projected, budget, total: ebValue(h, c.contract_budget) });
+    const contract = ebContractYear(ebContract(c, now, tz), { now, tz, byMonth, spent, projected, budget, total: ebValue(h, c.contract_budget), profile: ebProfile(c.contract_profile) });
     return {
       ...base,
       contract,
@@ -699,7 +708,9 @@ class EnergyBudgetCard extends RcCard {
     .banner.night .zoom:hover { background: rgba(255,255,255,.22); color: #fff; }
     .banner .tt { min-width: 0; flex: 1 1 auto; }
     /* Status pill right after the title (see ebPlacePill). */
-    .trow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    /* The pill goes under the title by itself where both do not fit whole (the title is never cut beside it), whatever
+       the measures say; ebPlacePill then moves it under the subtitle, or keeps its dot alone, on the title's line. */
+    .trow { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
     .trow > .title { flex: 0 1 auto; min-width: 0; }
     .trow > .bpill, .trow > .pill { flex: none; max-width: none; }
     :host([hide-title]) .trow .title { visibility: hidden; }
@@ -712,6 +723,7 @@ class EnergyBudgetCard extends RcCard {
     .bdot { width: 7px; height: 7px; border-radius: 50%; background: var(--c); flex: none; }
     .bpt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     [data-wrap] .trow { display: contents; }
+    [data-dot] .trow { flex-wrap: nowrap; }
     [data-wrap] .trow > .bpill, [data-wrap] .trow > .pill { order: 9; align-self: flex-start; max-width: 100%; margin-top: 3px; }
     .banner[data-wrap] .trow > .bpill { max-width: calc(100cqw - 80px); }
     [data-wrap] .subt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -720,6 +732,7 @@ class EnergyBudgetCard extends RcCard {
     [data-dot] .trow > .pill { padding: 0; width: 18px; height: 18px; justify-content: center; background: none; }
     [data-dot] .trow > .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
     @container (max-width: 200px) {
+      .trow { flex-wrap: nowrap; }
       .bpill { padding: 0; background: none; }
       .bpt, .trow > .pill .pt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
       .trow > .pill { padding: 0; width: 18px; height: 18px; justify-content: center; background: none; }
@@ -737,7 +750,7 @@ class EnergyBudgetCard extends RcCard {
 }
 
 // ── Editor ───────────────────────────────────────────────────────────────────
-const ebSchema = (booleans) => (lang) => [
+const ebSchema = (booleans) => (lang, _hass, config) => [
   { name: "budget", selector: { number: { min: 0, step: 1, mode: "box" } } },
   { name: "budget_entity", selector: { entity: { domain: ["input_number", "number"] } } },
   { name: "energy", selector: { entity: { domain: "sensor", device_class: "energy" } } },
@@ -747,6 +760,10 @@ const ebSchema = (booleans) => (lang) => [
   { name: "contract_start", selector: { date: {} } },
   { name: "contract_months", selector: { number: { min: 1, max: 24, step: 1, mode: "box" } } },
   { name: "contract_budget", selector: { number: { min: 0, step: 1, mode: "box" } } },
+  // Twelve shares of your own are written in YAML: the form leaves them alone.
+  ...(Array.isArray(config?.contract_profile)
+    ? []
+    : [{ name: "contract_profile", selector: { select: { mode: "dropdown", options: ["flat", "heating"].map((value) => ({ value, label: rcT(EB_I18N, lang, `ed_profile_${value}`) })) } } }]),
   { name: "title", selector: { text: {} } },
   { name: "navigation_path", selector: { navigation: {} } },
   ...rcBooleans(...booleans),
@@ -757,7 +774,7 @@ const ebSchema = (booleans) => (lang) => [
   ...rcAdvanced(EB_I18N, lang, "language"),
 ];
 
-const EB_HELPERS = ["budget", "budget_entity", "energy", "cost", "price", "price_entity", "contract_start", "contract_months", "contract_budget", "zoom", "language"];
+const EB_HELPERS = ["budget", "budget_entity", "energy", "cost", "price", "price_entity", "contract_start", "contract_months", "contract_budget", "contract_profile", "zoom", "language"];
 
 const EnergyBudgetCardEditor = rcEditor({
   card: EnergyBudgetCard,

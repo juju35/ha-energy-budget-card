@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 - 2026-12-23
+
+### Features
+- **Seasonal contract projection** (`contract_profile`): without a year of history, the months to come can follow the seasons instead of repeating the months known — `heating` for a home heated with electricity, or twelve numbers of your own from January to December (YAML). A month with the same month a year before keeps using it (#7).
+
+### Fixes
+- The status pill goes under the title by itself where both do not fit side by side: the title is no longer cut to a few letters beside it in a narrow column (#7).
+- Contract period: the oldest month of the recorder, which may have started midway, no longer stands for the same month a year later.
+
 ## 1.1.0 - 2026-12-20
 
 ### Features

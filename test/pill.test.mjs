@@ -158,3 +158,31 @@ test("status pill: a title cut by less than a pixel sends it under the subtitle"
   await page.close();
   assert.deepEqual(failures, []);
 });
+
+test("status pill: without its measured place, it wraps under the title rather than cutting it", { skip: !browser && "no Chromium or no build" }, async () => {
+  for (const width of [300, 360, 500]) {
+    const page = await harness.openServedPage(browser, { theme: "light", width, script: mock.pageScript() });
+    for (const illustration of [true, false]) {
+      const { hass, config } = mock.setup({ scene: "exceeded", theme: "light", config: { animations: false, illustration, title: "Electricity" } });
+      const out = await page.evaluate(
+        async ({ hass, config }) => {
+          const root = document.getElementById("root");
+          root.innerHTML = "";
+          const el = document.createElement("energy-budget-card");
+          el._fitPill = () => {};
+          el.setConfig({ type: "custom:energy-budget-card", ...config });
+          el.hass = { ...hass, themes: { darkMode: false }, callService: async () => {}, callWS: window.__ws };
+          root.appendChild(el);
+          await new Promise((r) => setTimeout(r, 100));
+          const name = el.shadowRoot.querySelector(".trow .title");
+          const range = document.createRange();
+          range.selectNodeContents(name);
+          return { cut: range.getBoundingClientRect().width > name.getBoundingClientRect().width + 0.05, pill: !!el.shadowRoot.querySelector(".trow .bpt, .trow .pt") };
+        },
+        { hass, config },
+      );
+      assert.deepEqual(out, { cut: false, pill: true }, `${width}px${illustration ? "" : " classic"}`);
+    }
+    await page.close();
+  }
+});

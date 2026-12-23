@@ -146,6 +146,7 @@ input_number:
 | `contract_start` | string | | Both: the first month of a contract period (`2026-03-01` or `2026-03`, the day is not read) — for monthly installments settled once a year: the card follows the period running now, repeated every `contract_months` |
 | `contract_months` | number | `12` | Both: the contract period's length, in months (1 to 24) |
 | `contract_budget` | number or string | the monthly budget × `contract_months` | Both: the whole period's budget (the installments' total), or an entity holding it |
+| `contract_profile` | string or list | `flat` | Both: how the year's spending spreads over the months, for the months to come without the same month a year before: `flat` (the average of the months known), `heating` (electric heating, northern hemisphere: winter months weigh more) or, in YAML only, twelve numbers from January to December |
 | `show_contract` | boolean | `true` | Both: the contract period, when `contract_start` is set (the twelve months then show the contract's months) |
 | `title` | string | `Energy budget` | Card title |
 | `show_title` | boolean | `true` | Both: show the title |
@@ -179,6 +180,17 @@ budget: 80           # the monthly installment
 contract_start: 2026-03-01
 contract_months: 12  # contract_budget: 960 by default (80 × 12)
 ```
+
+With **less than a year of history**, the months to come have no month of last year to go by. `contract_profile: heating` then weighs them by season instead of repeating the months known, so that a December does not count twelve times. The profile gives each month's share of the year, in %: 16, 14, 11, 8, 5, 4, 4, 4, 4, 6, 10, 14 from January to December. Your own, from an old bill or an expected schedule (only the proportions count), is a list:
+
+```yaml
+type: custom:energy-budget-card
+budget: 60
+contract_start: 2026-12-01
+contract_profile: [120, 110, 85, 55, 40, 35, 35, 35, 40, 55, 80, 105]  # January to December
+```
+
+The year is worked out from this month as projected and the months already in the recorder, those before the contract too (but for the oldest, which may have started midway). A month with the same month a year before keeps using it, whatever the profile. A list that is not twelve numbers is ignored (`flat`), with a warning in the browser's console.
 
 | Contract period | Contract months |
 |---|---|
