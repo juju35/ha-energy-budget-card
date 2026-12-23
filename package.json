@@ -1,6 +1,6 @@
 {
   "name": "ha-energy-budget-card",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Illustrated Lovelace card for Home Assistant: a monthly energy budget, what is spent so far, the projection for the month and what is left per day.",
   "repository": {
     "type": "git",

@@ -109,21 +109,39 @@ export const ebContract = (config, now, tz) => {
   return { start: ebMonth(now, tz, -i).start, end: ebMonth(now, tz, n - i).start, n, i: i + 1 };
 };
 
+// How a year's spending spreads over its months, January to December (`contract_profile`), for the months to come that
+// no year before tells: `heating` is a home heated with electricity in a temperate climate of the northern hemisphere;
+// or twelve numbers of your own (shares, or the amounts expected: only their proportions count). Null when flat.
+export const EB_HEATING = [16, 14, 11, 8, 5, 4, 4, 4, 4, 6, 10, 14];
+export const ebProfile = (v) => {
+  if (v === "heating") return EB_HEATING;
+  if (!Array.isArray(v) || v.length !== 12) return null;
+  const list = v.map(Number);
+  return list.every((x) => Number.isFinite(x) && x >= 0) && list.some((x) => x > 0) ? list : null;
+};
+
 // The contract period's figures. `byMonth`: the months' rows by y * 12 + month; `spent` and `projected`: this month's.
 // A month gone counts what it cost; this month its projection; a month to come what the same month cost a year
-// before, else the average of the months known in the period. The period's budget: `total` (contract_budget), else
+// before, else the average of the months known in the period — or, with a `profile`, its share of the year in proportion
+// to what the months known (this one as projected) cost for theirs. The period's budget: `total` (contract_budget), else
 // the monthly budget times the period's months. `months`: each month of the period, `forecast` for those to come.
-export const ebContractYear = (period, { now, tz, byMonth, spent, projected, budget, total }) => {
+export const ebContractYear = (period, { now, tz, byMonth, spent, projected, budget, total, profile = null }) => {
   if (!period) return null;
   const key = (m) => m.y * 12 + m.mo;
   const months = Array.from({ length: period.n }, (_, k) => {
     const m = ebMonth(now, tz, k - period.i + 1);
-    if (k < period.i - 1) return { t: m.start, v: byMonth.get(key(m))?.amount ?? null };
-    if (k === period.i - 1) return { t: m.start, v: spent, now: true };
-    return { t: m.start, v: byMonth.get(key(ebMonth(now, tz, k - period.i + 1 - 12)))?.amount ?? null, forecast: true };
+    const mo = m.mo;
+    if (k < period.i - 1) return { t: m.start, mo, v: byMonth.get(key(m))?.amount ?? null };
+    if (k === period.i - 1) return { t: m.start, mo, v: spent, now: true };
+    return { t: m.start, mo, v: byMonth.get(key(ebMonth(now, tz, k - period.i + 1 - 12)))?.amount ?? null, forecast: true };
   });
   const known = months.filter((m) => !m.forecast && !m.now && m.v != null).map((m) => m.v);
   const avg = (known.length ? known.reduce((a, b) => a + b, 0) : projected) / (known.length || 1);
+  // What a whole year costs, by the profile: from the months gone and this one as projected.
+  const real = profile ? months.filter((m) => m.now || (!m.forecast && m.v != null)) : [];
+  const share = real.reduce((a, m) => a + profile[m.mo], 0);
+  const unit = share > 0 ? real.reduce((a, m) => a + (m.now ? projected : m.v), 0) / share : null;
+  const guess = (m) => (unit == null ? avg : unit * profile[m.mo]);
   let sofar = 0;
   let proj = 0;
   for (const m of months) {
@@ -131,11 +149,11 @@ export const ebContractYear = (period, { now, tz, byMonth, spent, projected, bud
       sofar += spent;
       proj += projected;
     } else if (m.forecast) {
-      m.v ??= avg;
+      m.v ??= guess(m);
       proj += m.v;
     } else {
       sofar += m.v ?? 0;
-      proj += m.v ?? avg;
+      proj += m.v ?? guess(m);
     }
   }
   const sum = total != null && total > 0 ? total : budget != null ? budget * period.n : null;

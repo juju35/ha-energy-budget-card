@@ -234,6 +234,21 @@ test("the contract period's figures: months gone, this month projected, months t
   assert.equal(eb.ebContractYear(period, { now: NOW, byMonth, spent: 40, projected: 60, budget: 70, total: 600 }).state, "over_pace");
 });
 
+test("the contract's profile: the months to come weighed by season, a year before still first", () => {
+  const period = eb.ebContract({ contract_start: "2026-12" }, NOW);
+  const run = (profile, byMonth = new Map()) => eb.ebContractYear(period, { now: NOW, byMonth, spent: 60, projected: 98, budget: 60, total: null, profile: eb.ebProfile(profile) });
+  assert.equal(Math.round(run("flat").projected), 98 * 12, "flat: December twelve times");
+  assert.equal(Math.round(run("heating").projected), 700, "98 for 14 % of the year");
+  assert.deepEqual(json(run("heating").months.slice(1, 3).map((m) => Math.round(m.v))), [112, 98]);
+  const known = run("heating", new Map([[2026 * 12 + 0, { amount: 90 }]]));
+  assert.equal(known.months[1].v, 90, "January as a year before");
+  assert.equal(Math.round(known.projected), 700 - 112 + 90);
+  assert.equal(Math.round(run([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2]).projected), 98 + 11 * 49, "shares of your own");
+  for (const bad of [undefined, "flat", "summer", [1, 2], Array(12).fill(0), [...Array(11).fill(1), "x"]]) assert.equal(eb.ebProfile(bad), null);
+  // No share for the months known (a profile at 0 in December): the average again.
+  assert.equal(Math.round(run([...Array(11).fill(1), 0]).projected), 98 * 12);
+});
+
 test("the card shows the contract period and unfolds the contract's months", async () => {
   const { html, nodes } = await make("energy-budget-card", { budget: 120, contract_start: "2026-03-01" }, makeHass({ now: NOW, daily: DAILY }));
   assert.match(html(), /Contract period/);
