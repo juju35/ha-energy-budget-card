@@ -7,6 +7,7 @@
 
 ### Fixes
 - The status pill goes under the title by itself where both do not fit side by side: the title is no longer cut to a few letters beside it in a narrow column (#7).
+- Contract period: the oldest month of the recorder, which may have started midway, no longer stands for the same month a year later.
 
 ## 1.1.0 - 2026-12-20
 

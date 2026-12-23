@@ -221,6 +221,7 @@ test("the contract period's figures: months gone, this month projected, months t
   const byMonth = new Map([
     [2026 * 12 + 2, { amount: 50 }],
     [2026 * 12 + 0, { amount: 90 }],
+    [2025 * 12 + 11, { amount: 7 }],
   ]);
   const period = eb.ebContract({ contract_start: "2026-03", contract_months: 12 }, NOW);
   const k = eb.ebContractYear(period, { now: NOW, byMonth, spent: 40, projected: 60, budget: 70, total: null });
@@ -240,11 +241,18 @@ test("the contract's profile: the months to come weighed by season, a year befor
   assert.equal(Math.round(run("flat").projected), 98 * 12, "flat: December twelve times");
   assert.equal(Math.round(run("heating").projected), 700, "98 for 14 % of the year");
   assert.deepEqual(json(run("heating").months.slice(1, 3).map((m) => Math.round(m.v))), [112, 98]);
-  const known = run("heating", new Map([[2026 * 12 + 0, { amount: 90 }]]));
+  const known = run("heating", new Map([[2025 * 12 + 11, { amount: 0 }], [2026 * 12 + 0, { amount: 90 }]]));
   assert.equal(known.months[1].v, 90, "January as a year before");
-  assert.equal(Math.round(known.projected), 700 - 112 + 90);
+  assert.equal(Math.round(known.projected), Math.round(98 + 90 + ((90 + 98) / 30) * 70), "January and December: 30 % of the year");
   assert.equal(Math.round(run([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2]).projected), 98 + 11 * 49, "shares of your own");
   for (const bad of [undefined, "flat", "summer", [1, 2], Array(12).fill(0), [...Array(11).fill(1), "x"]]) assert.equal(eb.ebProfile(bad), null);
+  // The months known before the period weigh in, but for the oldest (the meter may have started in it).
+  const before = new Map([[2026 * 12 + 8, { amount: 3 }], [2026 * 12 + 9, { amount: 60 }], [2026 * 12 + 10, { amount: 82 }]]);
+  assert.equal(Math.round(run("heating", before).projected), Math.round(98 + 60 + 82 + ((60 + 82 + 98) / 30) * 70), "October, November and December: 30 % of the year");
+  assert.equal(Math.round(run("heating", before).months[9].v), 32, "September, the oldest: 4 % of the year rather than its 3");
+  assert.equal(Math.round(run("flat", before).projected), 98 * 10 + 60 + 82);
+  const long = eb.ebContractYear(eb.ebContract({ contract_start: "2026-12", contract_months: 13 }, NOW), { now: NOW, byMonth: new Map([[2026 * 12 + 11, { amount: 60 }]]), spent: 60, projected: 98, budget: 60, total: null });
+  assert.equal(long.months[12].v, 98, "this month a year from now: as projected, not so far");
   // No share for the months known (a profile at 0 in December): the average again.
   assert.equal(Math.round(run([...Array(11).fill(1), 0]).projected), 98 * 12);
 });

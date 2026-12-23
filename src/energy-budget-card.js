@@ -110,7 +110,9 @@ const ebPlacePill = (head, row, ground) => {
   const name = row.querySelector(".title");
   const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
   const title = name ? ebTextWidth(name) + gap : 0;
-  if (title + pill.getBoundingClientRect().width <= row.getBoundingClientRect().width + 0.05) return;
+  // Room for both by the measures, and really side by side (a rounding may have wrapped the pill under the title).
+  const beside = !name || pill.getBoundingClientRect().top < name.getBoundingClientRect().bottom - 1;
+  if (beside && title + pill.getBoundingClientRect().width <= row.getBoundingClientRect().width + 0.05) return;
   head.setAttribute("data-wrap", "");
   const box = row.parentElement.getBoundingClientRect();
   const frame = head.getBoundingClientRect();
@@ -138,6 +140,12 @@ class EnergyBudgetCard extends RcCard {
     contract_profile: "flat",
     animations: true,
   };
+
+  setConfig(config) {
+    super.setConfig(config);
+    const p = config.contract_profile;
+    if (p != null && p !== "flat" && !ebProfile(p)) console.warn("energy-budget-card: contract_profile must be flat, heating or a list of twelve numbers (January to December); flat is used");
+  }
 
   // The Energy dashboard's meters, a budget to start with.
   static getStubConfig() {

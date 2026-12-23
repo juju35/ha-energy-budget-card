@@ -123,24 +123,37 @@ export const ebProfile = (v) => {
 // The contract period's figures. `byMonth`: the months' rows by y * 12 + month; `spent` and `projected`: this month's.
 // A month gone counts what it cost; this month its projection; a month to come what the same month cost a year
 // before, else the average of the months known in the period — or, with a `profile`, its share of the year in proportion
-// to what the months known (this one as projected) cost for theirs. The period's budget: `total` (contract_budget), else
-// the monthly budget times the period's months. `months`: each month of the period, `forecast` for those to come.
+// to what the months known, before the period too, and this one as projected cost for theirs. The period's budget:
+// `total` (contract_budget), else the monthly budget times the period's months. `months`: each month of the period,
+// `forecast` for those to come.
 export const ebContractYear = (period, { now, tz, byMonth, spent, projected, budget, total, profile = null }) => {
   if (!period) return null;
   const key = (m) => m.y * 12 + m.mo;
+  // The oldest month known tells nothing of a whole month: the meter may have started in the middle of it.
+  const oldest = Math.min(...byMonth.keys());
+  const yearBefore = (add) => {
+    const k = key(ebMonth(now, tz, add - 12));
+    // A year from now (a period over twelve months): this month as projected, not so far.
+    if (add === 12) return projected;
+    return k > oldest ? (byMonth.get(k)?.amount ?? null) : null;
+  };
   const months = Array.from({ length: period.n }, (_, k) => {
     const m = ebMonth(now, tz, k - period.i + 1);
     const mo = m.mo;
     if (k < period.i - 1) return { t: m.start, mo, v: byMonth.get(key(m))?.amount ?? null };
     if (k === period.i - 1) return { t: m.start, mo, v: spent, now: true };
-    return { t: m.start, mo, v: byMonth.get(key(ebMonth(now, tz, k - period.i + 1 - 12)))?.amount ?? null, forecast: true };
+    return { t: m.start, mo, v: yearBefore(k - period.i + 1), forecast: true };
   });
   const known = months.filter((m) => !m.forecast && !m.now && m.v != null).map((m) => m.v);
   const avg = (known.length ? known.reduce((a, b) => a + b, 0) : projected) / (known.length || 1);
-  // What a whole year costs, by the profile: from the months gone and this one as projected.
-  const real = profile ? months.filter((m) => m.now || (!m.forecast && m.v != null)) : [];
-  const share = real.reduce((a, m) => a + profile[m.mo], 0);
-  const unit = share > 0 ? real.reduce((a, m) => a + (m.now ? projected : m.v), 0) / share : null;
+  // What a whole year costs, by the profile: from the months known before this one, in the period or not, and this one as
+  // projected; not the oldest, unless the period counts it already.
+  const today = ebMonth(now, tz);
+  const first = key(ebMonth(period.start, tz));
+  const real = [...byMonth].filter(([k, r]) => k < key(today) && r.amount != null && (k >= first || k > oldest)).map(([k, r]) => [k % 12, r.amount]);
+  real.push([today.mo, projected]);
+  const share = profile ? real.reduce((a, [mo]) => a + profile[mo], 0) : 0;
+  const unit = share > 0 ? real.reduce((a, [, v]) => a + v, 0) / share : null;
   const guess = (m) => (unit == null ? avg : unit * profile[m.mo]);
   let sofar = 0;
   let proj = 0;

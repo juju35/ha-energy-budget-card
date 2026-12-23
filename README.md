@@ -190,7 +190,7 @@ contract_start: 2026-12-01
 contract_profile: [120, 110, 85, 55, 40, 35, 35, 35, 40, 55, 80, 105]  # January to December
 ```
 
-A month with the same month a year before in the recorder keeps using it, whatever the profile.
+The year is worked out from this month as projected and the months already in the recorder, those before the contract too (but for the oldest, which may have started midway). A month with the same month a year before keeps using it, whatever the profile. A list that is not twelve numbers is ignored (`flat`), with a warning in the browser's console.
 
 | Contract period | Contract months |
 |---|---|
