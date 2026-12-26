@@ -801,8 +801,7 @@ class EnergyBudgetMiniCard extends rcMini(EnergyBudgetCard, "energy-budget-mini-
     const subHtml = c.show_subtitle !== false && sub ? `<div class="subt">${sub}</div>` : "";
     // `illustration: false`: the plain mini card, its status and the day as a chip.
     if (c.illustration !== false)
-      this.shadowRoot.innerHTML = `<style>${RC_BASE_STYLES}${this.constructor.styles}</style>
-      <ha-card class="lvl-${m.state} bn${this._dark() ? " dk" : ""}">${this._banner(m, subHtml, status)}</ha-card>`;
+      this._fill(`lvl-${m.state} bn${this._dark() ? " dk" : ""}`, this._banner(m, subHtml, status));
     else this._paintMini({ level: m.state, icon: "mdi:piggy-bank-outline", status, chips: sub ? `<span class="r"><span>${sub}</span></span>` : "", cls: this._dark() ? " dk" : "", title: m.name });
     if (c.illustration !== false && c.navigation_path) rcBindNav(this.shadowRoot.querySelector(".head"), c.navigation_path);
     this._fitPill();
