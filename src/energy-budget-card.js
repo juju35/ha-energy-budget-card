@@ -576,13 +576,11 @@ class EnergyBudgetCard extends RcCard {
     const dk = this._dark() ? " dk" : "";
     const hint = { none: "no_energy", offline: "st_offline", loading: "loading" }[m.state];
     if (hint) {
-      this._paint(m.state, `${head}<div class="hint">${rcEsc(this._t(hint))}</div>`, "", dk);
-      this._fitPill();
+      if (this._paint(m.state, `${head}<div class="hint">${rcEsc(this._t(hint))}</div>`, "", dk)) this._fitPill();
       return;
     }
     const body = m.budget == null ? `<div class="hint">${rcEsc(this._t("no_budget_hint"))}</div>${this._contract(m)}${this._tileGrid(m)}` : this._gauge(m) + this._chart(m) + this._contract(m) + this._tileGrid(m);
-    this._paint(m.state, head + body + this._months(m) + this._actions(), "", dk);
-    this._fitPill();
+    if (this._paint(m.state, head + body + this._months(m) + this._actions(), "", dk)) this._fitPill();
   }
 
   _bindAfter(root) {
@@ -800,9 +798,10 @@ class EnergyBudgetMiniCard extends rcMini(EnergyBudgetCard, "energy-budget-mini-
     const sub = this._sub(m);
     const subHtml = c.show_subtitle !== false && sub ? `<div class="subt">${sub}</div>` : "";
     // `illustration: false`: the plain mini card, its status and the day as a chip.
-    if (c.illustration !== false)
-      this._fill(`lvl-${m.state} bn${this._dark() ? " dk" : ""}`, this._banner(m, subHtml, status));
-    else this._paintMini({ level: m.state, icon: "mdi:piggy-bank-outline", status, chips: sub ? `<span class="r"><span>${sub}</span></span>` : "", cls: this._dark() ? " dk" : "", title: m.name });
+    const drawn = c.illustration !== false
+      ? this._fill(`lvl-${m.state} bn${this._dark() ? " dk" : ""}`, this._banner(m, subHtml, status))
+      : this._paintMini({ level: m.state, icon: "mdi:piggy-bank-outline", status, chips: sub ? `<span class="r"><span>${sub}</span></span>` : "", cls: this._dark() ? " dk" : "", title: m.name });
+    if (!drawn) return;
     if (c.illustration !== false && c.navigation_path) rcBindNav(this.shadowRoot.querySelector(".head"), c.navigation_path);
     this._fitPill();
   }
