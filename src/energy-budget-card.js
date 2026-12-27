@@ -411,8 +411,19 @@ class EnergyBudgetCard extends RcCard {
       </div>`;
   }
 
-  // The status pill's place, on the banner and on the classic header (see ebPlacePill).
+  // A pill on a line of its own leaves it for a moment to be measured: the card keeps the height it had before the
+  // drawing meanwhile, or a page scrolled to its end would move up.
   _fitPill() {
+    const { style } = this;
+    if (style) style.minHeight = `${this._fitHeight || 0}px`;
+    this._measurePill();
+    if (!style) return;
+    style.minHeight = "";
+    this._fitHeight = this.offsetHeight;
+  }
+
+  // The status pill's place, on the banner and on the classic header (see ebPlacePill).
+  _measurePill() {
     for (const row of this.shadowRoot?.querySelectorAll?.(".trow") || []) {
       const banner = row.closest(".banner");
       ebPlacePill(banner || row.closest(".head"), row, banner?.querySelector(".ground"));
@@ -584,8 +595,8 @@ class EnergyBudgetCard extends RcCard {
   }
 
   _bindAfter(root) {
-    for (const b of root.querySelectorAll("[data-id]") || []) b.addEventListener("click", () => rcMoreInfo(this, b.dataset.id));
-    root.querySelector(".fh")?.addEventListener("click", (ev) => {
+    for (const b of root.querySelectorAll("[data-id]") || []) rcOn(b, "click", () => rcMoreInfo(this, b.dataset.id));
+    rcOn(root.querySelector(".fh"), "click", (ev) => {
       ev.stopPropagation();
       this._fold(!this._monthsOpen);
     });
