@@ -595,8 +595,8 @@ class EnergyBudgetCard extends RcCard {
   }
 
   _bindAfter(root) {
-    for (const b of root.querySelectorAll("[data-id]") || []) b.addEventListener("click", () => rcMoreInfo(this, b.dataset.id));
-    root.querySelector(".fh")?.addEventListener("click", (ev) => {
+    for (const b of root.querySelectorAll("[data-id]") || []) rcOn(b, "click", () => rcMoreInfo(this, b.dataset.id));
+    rcOn(root.querySelector(".fh"), "click", (ev) => {
       ev.stopPropagation();
       this._fold(!this._monthsOpen);
     });
