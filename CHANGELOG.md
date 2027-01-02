@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.5 - 2027-01-02
 
 ### Fixes
 - A period without a reading is missing, no longer a zero
