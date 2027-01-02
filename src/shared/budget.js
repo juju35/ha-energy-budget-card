@@ -67,6 +67,7 @@ export const ebSum = (res, ids) => {
   for (const id of ids)
     for (const r of res?.[id] || []) {
       const t = typeof r.start === "number" ? r.start : new Date(r.start).getTime();
+      if (r.change == null) continue;
       const v = Number(r.change);
       if (Number.isFinite(v)) out.set(t, (out.get(t) || 0) + v);
     }
